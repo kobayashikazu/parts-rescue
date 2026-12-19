@@ -5,7 +5,7 @@ pages_build_output_dir = "public"
 # Set your production origin in Cloudflare Pages Dashboard -> Settings -> Environment Variables
 # or uncomment below for local development:
 # [vars]
-# SITE_URL = "https://parts-rescue.pages.dev"
+# SITE_URL = "https://parts-rescue.webmaster-kazu.com"
 
 [[d1_databases]]
 binding = "DB"
