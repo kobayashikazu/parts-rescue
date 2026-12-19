@@ -1,0 +1,14 @@
+name = "parts-rescue"
+compatibility_date = "2026-12-01"
+pages_build_output_dir = "public"
+
+# Set your production origin in Cloudflare Pages Dashboard -> Settings -> Environment Variables
+# or uncomment below for local development:
+# [vars]
+# SITE_URL = "https://parts-rescue.example.com"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "parts-rescue-db"
+database_id = "REPLACE_WITH_YOUR_D1_DATABASE_ID"
+migrations_dir = "migrations"

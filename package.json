@@ -1,0 +1,16 @@
+{
+  "name": "parts-rescue",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Ultra-fast, SEO-optimized community case log for discontinued/NLA appliance parts on Cloudflare Pages + D1 Free Tier.",
+  "scripts": {
+    "dev": "wrangler pages dev public --d1=DB=parts-rescue-db",
+    "set-url": "node scripts/set-site-url.mjs",
+    "db:migrate:local": "wrangler d1 migrations apply parts-rescue-db --local",
+    "db:migrate:remote": "wrangler d1 migrations apply parts-rescue-db --remote",
+    "deploy": "wrangler pages deploy public"
+  },
+  "devDependencies": {
+    "wrangler": "^3.90.0"
+  }
+}
