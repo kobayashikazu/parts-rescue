@@ -1,3 +1,5 @@
+const DEFAULT_ORIGIN = "https://parts-rescue.webmaster-kazu.com";
+
 const ALLOWED_STATUSES = new Set([
   "reported_nla",
   "backorder",
@@ -17,7 +19,7 @@ const ALLOWED_SOURCES = new Set([
 
 function canonicalOrigin(request, env) {
   try {
-    const configured = new URL(String(env?.SITE_URL || ""));
+    const configured = new URL(String(env?.SITE_URL || DEFAULT_ORIGIN));
     if (configured.protocol === "https:" && !configured.username && !configured.password) {
       return configured.origin;
     }
@@ -52,18 +54,19 @@ function jsonResponse(body, status = 200, extraHeaders = {}) {
 
 export async function onRequestGet(context) {
   const { request, env } = context;
-  if (!env.DB) return jsonResponse({ error: "Database unavailable" }, 503);
+  if (!env?.DB) return jsonResponse({ error: "Database unavailable" }, 503);
 
   const url = new URL(request.url);
   const q = String(url.searchParams.get("q") || "").trim().slice(0, 80);
   const origin = canonicalOrigin(request, env);
 
-  // Cache default recent feed (empty query) at the Edge for 5 minutes
-  const cache = caches.default;
+  const cache = typeof caches !== "undefined" ? caches.default : null;
   const feedCacheKey = new Request(`${origin}/api/cases`, { method: "GET" });
-  if (!q) {
-    const cached = await cache.match(feedCacheKey);
-    if (cached) return cached;
+  if (!q && cache) {
+    try {
+      const cached = await cache.match(feedCacheKey);
+      if (cached) return cached;
+    } catch {}
   }
 
   try {
@@ -82,23 +85,43 @@ export async function onRequestGet(context) {
       const partNeedle = normalizePart(q);
       const likeNeedle = `%${q}%`;
       const likePart = `%${partNeedle || q}%`;
-      const res = await env.DB.prepare(
-        `SELECT id, part_number, normalized_part_number, brand, appliance_model, part_name,
-                report_status, candidate_number, source_type, source_url, notes, created_at, is_seed
-         FROM cases
-         WHERE is_public = 1
-           AND (
-             normalized_part_number LIKE ?1
-             OR brand LIKE ?2
-             OR appliance_model LIKE ?2
-             OR part_name LIKE ?2
-             OR candidate_number LIKE ?2
-             OR notes LIKE ?2
-           )
-         ORDER BY is_indexable DESC, created_at DESC
-         LIMIT 50`
-      ).bind(likePart, likeNeedle).all();
-      results = res.results || [];
+      try {
+        const res = await env.DB.prepare(
+          `SELECT id, part_number, normalized_part_number, brand, appliance_model, part_name,
+                  report_status, candidate_number, source_type, source_url, notes, created_at, is_seed
+           FROM cases
+           WHERE is_public = 1
+             AND (
+               normalized_part_number LIKE ?1
+               OR brand LIKE ?2
+               OR appliance_model LIKE ?2
+               OR part_name LIKE ?2
+               OR candidate_number LIKE ?2
+               OR notes LIKE ?2
+             )
+           ORDER BY is_indexable DESC, created_at DESC
+           LIMIT 50`
+        ).bind(likePart, likeNeedle).all();
+        results = res.results || [];
+      } catch {
+        const res = await env.DB.prepare(
+          `SELECT id, part_number, normalized_part_number, brand, appliance_model, part_name,
+                  report_status, candidate_number, source_type, source_url, notes, created_at, is_seed
+           FROM cases
+           WHERE is_public = 1
+             AND (
+               normalized_part_number LIKE ?1
+               OR brand LIKE ?2
+               OR appliance_model LIKE ?2
+               OR part_name LIKE ?2
+               OR candidate_number LIKE ?2
+               OR notes LIKE ?2
+             )
+           ORDER BY created_at DESC
+           LIMIT 50`
+        ).bind(likePart, likeNeedle).all();
+        results = res.results || [];
+      }
     }
 
     const response = jsonResponse(
@@ -107,8 +130,8 @@ export async function onRequestGet(context) {
       { "cache-control": q ? "public, max-age=60" : "public, max-age=60, s-maxage=300" }
     );
 
-    if (!q) {
-      context.waitUntil(cache.put(feedCacheKey, response.clone()));
+    if (!q && cache && typeof context.waitUntil === "function") {
+      context.waitUntil(cache.put(feedCacheKey, response.clone()).catch(() => {}));
     }
     return response;
   } catch (error) {
@@ -119,7 +142,7 @@ export async function onRequestGet(context) {
 
 export async function onRequestPost(context) {
   const { request, env } = context;
-  if (!env.DB) return jsonResponse({ error: "Database unavailable" }, 503);
+  if (!env?.DB) return jsonResponse({ error: "Database unavailable" }, 503);
 
   const contentType = request.headers.get("content-type") || "";
   if (!contentType.includes("application/json")) {
@@ -133,11 +156,9 @@ export async function onRequestPost(context) {
     return jsonResponse({ error: "Invalid JSON body" }, 400);
   }
 
-  // Honeypot check (silently reject spam bots)
   if (String(body.website || "").trim()) {
     return jsonResponse({ error: "Invalid submission" }, 400);
   }
-
   if (body.public_ack !== "yes") {
     return jsonResponse({ error: "Please confirm the public community report acknowledgement." }, 400);
   }
@@ -182,15 +203,16 @@ export async function onRequestPost(context) {
       )
       .run();
 
-    // Purge Edge Cache for recent feed and target part page immediately
     const origin = canonicalOrigin(request, env);
-    const cache = caches.default;
-    context.waitUntil(
-      Promise.all([
-        cache.delete(new Request(`${origin}/api/cases`, { method: "GET" })),
-        cache.delete(new Request(`${origin}/parts/${normalizedPart.toLowerCase()}`, { method: "GET" })),
-      ])
-    );
+    const cache = typeof caches !== "undefined" ? caches.default : null;
+    if (cache && typeof context.waitUntil === "function") {
+      context.waitUntil(
+        Promise.all([
+          cache.delete(new Request(`${origin}/api/cases`, { method: "GET" })),
+          cache.delete(new Request(`${origin}/parts/${normalizedPart.toLowerCase()}`, { method: "GET" })),
+        ]).catch(() => {})
+      );
+    }
 
     return jsonResponse(
       {

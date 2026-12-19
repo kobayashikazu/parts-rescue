@@ -5,3 +5,12 @@
 
 /guides/*
   Cache-Control: public, max-age=3600, s-maxage=86400
+
+/about/*
+  Cache-Control: public, max-age=3600, s-maxage=86400
+
+/methodology/*
+  Cache-Control: public, max-age=3600, s-maxage=86400
+
+/og-image.png
+  Cache-Control: public, max-age=86400, s-maxage=604800

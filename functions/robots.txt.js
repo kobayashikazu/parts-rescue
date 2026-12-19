@@ -1,6 +1,8 @@
+const DEFAULT_ORIGIN = "https://parts-rescue.webmaster-kazu.com";
+
 function canonicalOrigin(request, env) {
   try {
-    const configured = new URL(String(env?.SITE_URL || ""));
+    const configured = new URL(String(env?.SITE_URL || DEFAULT_ORIGIN));
     if (configured.protocol === "https:" && !configured.username && !configured.password) {
       return configured.origin;
     }
